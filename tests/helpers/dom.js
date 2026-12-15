@@ -245,6 +245,7 @@ export function installDom() {
     // `<body>`, so the stub needs one.
     body: fakeElement("body"),
     createElement: (tagName) => fakeElement(tagName),
+    createElementNS: (_namespace, tagName) => fakeElement(tagName),
     createDocumentFragment: () => fakeFragment(),
     querySelector: () => null,
     querySelectorAll: () => [],

@@ -1,4 +1,5 @@
 import { animateOverlayExit, prefersReducedMotion } from "./lib/motion.js";
+import { createIcon } from "./icons.js";
 
 // ---------------------------------------------------------------------------
 // Image attachments
@@ -364,7 +365,7 @@ export function createAttachmentGallery(deps) {
         left.type = "button";
         left.dataset.testid = "attachment-move-left";
         left.dataset.action = "left";
-        left.textContent = "‹";
+        left.append(createIcon("chevron-left"));
         left.title = deps.t("attachments.moveLeft");
         left.setAttribute("aria-label", deps.t("attachments.moveLeft"));
 
@@ -373,7 +374,7 @@ export function createAttachmentGallery(deps) {
         right.type = "button";
         right.dataset.testid = "attachment-move-right";
         right.dataset.action = "right";
-        right.textContent = "›";
+        right.append(createIcon("chevron-right"));
         right.title = deps.t("attachments.moveRight");
         right.setAttribute("aria-label", deps.t("attachments.moveRight"));
 
@@ -382,7 +383,7 @@ export function createAttachmentGallery(deps) {
         remove.type = "button";
         remove.dataset.testid = "attachment-remove";
         remove.dataset.action = "remove";
-        remove.textContent = "×";
+        remove.append(createIcon("close"));
         remove.title = deps.t("attachments.remove");
         remove.setAttribute("aria-label", deps.t("attachments.remove"));
 
