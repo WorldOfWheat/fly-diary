@@ -62,7 +62,6 @@ Tauri 在 Linux 與 macOS 上會自動掛一個 `Edit` 選單，其 `Undo` 項�
 | `save_entry(date, title, content)`        | 寫入/覆寫某天的日記                                                          |
 | `delete_entry(date)`                      | 刪除某天的日記、attachment rows 與對應附件檔案                                |
 | `prepare_image(data)`                     | 解碼原始圖片（base64）、套用 EXIF 方向、縮到長邊 1000px，回傳有損 WebP base64 與尺寸 |
-| `recompress_attachments()`                | 把 legacy 附件搬進扁平資料夾並重新編碼為有損 WebP（需解鎖）；進度以 `recompress-progress` 事件回報 |
 | `save_attachment(date, mime, data, width, height)` | 加密並儲存一張圖片（base64），附加在相簿最後                     |
 | `list_attachments(date)`                  | 從 DB manifest 依順序列出圖片 metadata（檔案仍為 sidecar）                   |
 | `get_attachment(date, id)`                | 解密單張圖片並回傳 base64 與 MIME（v3 用 attachment_key，舊版用 diary key）  |

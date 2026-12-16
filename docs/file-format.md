@@ -215,7 +215,7 @@ diary/
 ```
 
 舊版 vault 可能還有 `attachments/2026-10-23/<id>.bin` 與 `manifest.xml`；讀取時會
-fallback 到日期資料夾，設定頁的「更新舊圖片」會把檔案搬進扁平的 `attachments/`。
+fallback 到日期資料夾。
 
 - **檔名**：16 bytes 隨機 → 32 個小寫 hex + `.bin`，由後端產生。不使用原始檔名、標題、
   日期或 SHA-256，避免洩漏與路徑問題。
@@ -236,10 +236,6 @@ fallback 到日期資料夾，設定頁的「更新舊圖片」會把檔案搬�
 - **上傳前壓縮**：前端只負責讀取原始 bytes，`prepare_image` 在 Rust 後端解碼、套用 EXIF 方向、
   將長邊縮到 1000px，再以有損 WebP（libwebp，quality 80）重新編碼。輸出固定是 `image/webp`，
   不再依賴 WebView 的 canvas 編碼能力；重新編碼會一併清掉其他 EXIF（包含 GPS）。
-- **更新舊圖片**：設定頁的「更新舊圖片」會掃描所有附件，把 legacy 日期資料夾的檔案搬進扁平的
-  `attachments/`，並把 PNG／JPEG／無損 WebP 重新編碼為有損 WebP。只有省下至少 10% 才取代原檔；
-  已經是 lossy WebP 的檔案只搬移、不重新編碼，避免世代失真。重新編碼是就地覆寫且不可還原，
-  執行前會提示先備份。
 - **限制**：前端輸入上限 64 MiB；後端解碼後上限 5 MB、每天最多 200 張。輸入可為
   WebP / JPEG / PNG / GIF / BMP / TIFF，拒絕 SVG；新寫入的附件一律是 WebP，讀取舊檔時
   `mime` 與 magic bytes 必須一致。

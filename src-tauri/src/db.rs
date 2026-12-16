@@ -1179,22 +1179,6 @@ pub fn read_attachment_manifest(
     read_attachment_rows(&conn, date)
 }
 
-/// Dates that have at least one attachment row, oldest first.
-///
-/// The flat on-disk layout no longer encodes the date in the folder name, so the
-/// database is the only way to enumerate attachments across dates.
-pub fn attachment_dates(dir: &Path, diary_key: &[u8; 32]) -> Result<Vec<String>, String> {
-    let conn = open(dir, diary_key)?;
-    let mut stmt = conn
-        .prepare("SELECT DISTINCT date FROM attachments ORDER BY date ASC")
-        .map_err(|e| format!("Failed to read attachment dates: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("Failed to read attachment dates: {e}"))?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| format!("Failed to read attachment dates: {e}"))
-}
-
 /// Every attachment id referenced by the database.
 pub fn attachment_ids(dir: &Path, diary_key: &[u8; 32]) -> Result<HashSet<String>, String> {
     let conn = open(dir, diary_key)?;

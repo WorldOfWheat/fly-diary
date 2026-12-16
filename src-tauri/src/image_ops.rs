@@ -35,7 +35,7 @@ pub struct PreparedImage {
     pub height: u32,
 }
 
-/// Raw compressed bytes, used by the in-place recompression pass.
+/// Raw compressed bytes.
 pub(crate) struct PreparedImageBytes {
     pub mime: String,
     pub data: Vec<u8>,

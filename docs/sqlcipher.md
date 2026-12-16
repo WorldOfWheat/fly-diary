@@ -19,8 +19,7 @@ diary/
     └── <id>.bin                  # 圖片 sidecar（加密）
 ```
 
-舊 vault 可能還有 `attachments/YYYY-MM-DD/<id>.bin`；讀取時會 fallback，
-設定頁的「更新舊圖片」會把它們搬進扁平 `attachments/`。
+舊 vault 可能還有 `attachments/YYYY-MM-DD/<id>.bin`；讀取時會 fallback。
 
 資料庫是權威來源，沒有每日衍生檔。舊 XML 只在一次性遷移時讀取，成功後刪除。
 備份是使用者手動複製整個日記資料夾（資料庫 + 金鑰包裝檔 + 附件），不是背景同步。
@@ -178,7 +177,7 @@ attachments/<id>.bin        # 每張圖片的加密 sidecar（扁平）
 5. `PRAGMA quick_check` 通過後，fsync 暫存檔再原子 rename 成 `diary.db`。
 6. 刪除 `YYYY-MM-DD.xml`、`index.xml` 與所有 `manifest.xml`。成功後資料夾的 XML
    只剩 `vault.xml` 與 `recovery.xml`。legacy 的 `attachments/YYYY-MM-DD/*.bin`
-   仍留在原處，之後由設定頁的「更新舊圖片」搬進扁平資料夾。
+   仍留在原處，讀取時 fallback。
 
 遷移可重試：中斷只會留下 `diary.db.migrating`，下次會刪掉重建；在 rename 之前
 XML 仍是唯一真相。若某個 XML 連原始位元組都無法讀取，它不會被刪除，並會出現在
