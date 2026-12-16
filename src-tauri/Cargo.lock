@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "fly-diary"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -1091,6 +1091,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sqlcipher-src 420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -2172,7 +2173,7 @@ dependencies = [
  "cc",
  "openssl-sys",
  "pkg-config",
- "sqlcipher-src",
+ "sqlcipher-src 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2",
  "sqlite-wasm-rs",
  "vcpkg",
 ]
@@ -3482,6 +3483,12 @@ dependencies = [
 
 [[package]]
 name = "sqlcipher-src"
+version = "420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd6b5280ed2593d07b2816ec531821c15c306903bcca224716f1fbcc2bbfedfe"
+
+[[package]]
+name = "sqlcipher-src"
 version = "421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"
@@ -3494,7 +3501,7 @@ checksum = "041d3b724dec5e8a8d664028967a027b9a02b304101e83f4db79af17efc8d860"
 dependencies = [
  "cc",
  "rsqlite-vfs",
- "sqlcipher-src",
+ "sqlcipher-src 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2",
 ]
 
 [[package]]

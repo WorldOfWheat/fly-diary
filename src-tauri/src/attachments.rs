@@ -13,8 +13,7 @@
 //! only index that maps an id to its date and display position, so the file
 //! name alone is enough on disk. Vaults created before this layout kept one
 //! folder per date (`attachments/YYYY-MM-DD/<id>.bin`); reads still fall back to
-//! that path, and the "Update old images" pass moves the files into the flat
-//! folder.
+//! that path.
 //!
 //! Each image is encrypted with an HKDF-derived attachment key and a fresh IV.
 //! The display order and metadata live in SQLCipher; backups copy the sidecars
@@ -52,7 +51,6 @@ use zeroize::Zeroizing;
 use crate::crypto;
 use crate::db;
 use crate::fsutil;
-use crate::image_ops;
 use crate::pool::vault_pool;
 use crate::storage;
 use crate::xml::{self, EncryptedEntry};
@@ -97,14 +95,6 @@ pub const MAX_DROPPED_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 /// Maximum number of images per day.
 pub const MAX_ATTACHMENTS_PER_DAY: usize = 200;
 
-/// An existing image is only replaced when the lossy WebP re-encode is at least
-/// this much smaller. This avoids generation loss on images that are already
-/// compressed well.
-const RECOMPRESS_MIN_SAVING_PERCENT: u64 = 10;
-/// Cap the failure list so a vault with many broken files cannot bloat the IPC
-/// response. `RecompressReport::failed` still holds the full count.
-const MAX_RECOMPRESS_FAILURES: usize = 20;
-
 /// Largest manifest accepted before parsing. A manifest with 200 images is a
 /// few kilobytes; this only guards against a corrupt or hand-crafted file.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
@@ -143,38 +133,6 @@ pub struct AttachmentData {
     pub id: String,
     pub mime: String,
     pub data: String,
-}
-
-/// Summary of the one-off pass that shrinks attachments uploaded before the
-/// Rust WebP pipeline existed.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RecompressReport {
-    /// Attachment entries examined.
-    pub scanned: usize,
-    /// Legacy per-date files moved into the flat `attachments/` folder.
-    pub moved: usize,
-    /// Images replaced with a smaller WebP file.
-    pub recompressed: usize,
-    /// Images that were already small enough or could not be improved.
-    pub skipped: usize,
-    /// Images that could not be read, decrypted or decoded.
-    pub failed: usize,
-    /// On-disk size of the examined files before the pass.
-    pub bytes_before: u64,
-    /// On-disk size after the pass.
-    pub bytes_after: u64,
-    /// At most [`MAX_RECOMPRESS_FAILURES`] failure details.
-    pub failures: Vec<RecompressFailure>,
-}
-
-/// One attachment that could not be recompressed.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RecompressFailure {
-    pub date: String,
-    pub id: String,
-    pub reason: String,
 }
 
 /// A file read from a path reported by the OS drag-drop handler.
@@ -342,30 +300,10 @@ fn attachment_path(dir: &Path, date: &str, id: &str) -> Result<PathBuf, String> 
     Ok(flat)
 }
 
-/// Move a legacy per-date sidecar into the flat folder.
-///
-/// Returns `true` when a file was moved. Moving does not touch the ciphertext or
-/// its AAD (which still binds the date), so it does not need the diary key.
-fn move_to_flat(dir: &Path, date: &str, id: &str) -> Result<bool, String> {
-    let flat = flat_attachment_path(dir, id)?;
-    if flat.is_file() {
-        return Ok(false);
-    }
-    let legacy = legacy_attachment_path(dir, date, id)?;
-    if !legacy.is_file() {
-        return Ok(false);
-    }
-    fsutil::create_private_dir(&attachments_root(dir))
-        .map_err(|e| format!("Failed to create attachment directory: {e}"))?;
-    fs::rename(&legacy, &flat).map_err(|e| format!("Failed to move attachment {id}: {e}"))?;
-    Ok(true)
-}
-
 /// Every on-disk sidecar, keyed by id.
 ///
 /// The flat layout wins when both layouts contain the same id. Used by the
-/// backup exporter so an archive is always flat, even if the vault has not run
-/// the update pass yet.
+/// backup exporter so an archive is always flat.
 pub fn all_attachment_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let root = attachments_root(dir);
     let read_dir = match fs::read_dir(&root) {
@@ -1156,276 +1094,6 @@ pub fn reorder_attachments(
     write_manifest(dir, key, date, &manifest)
 }
 
-/// Dates that may contain attachments, oldest first.
-///
-/// The database is authoritative, but legacy per-date folders are included too
-/// so a vault that still has them can be repaired, flattened and recompressed in
-/// one pass.
-fn attachment_dates(dir: &Path, key: &[u8; 32]) -> Result<Vec<String>, String> {
-    let mut dates: HashSet<String> = db::attachment_dates(dir, key)?.into_iter().collect();
-
-    let root = attachments_root(dir);
-    match fs::read_dir(&root) {
-        Ok(read_dir) => {
-            for item in read_dir {
-                let item = item.map_err(|e| format!("Failed to read attachment root: {e}"))?;
-                let path = item.path();
-                if !path.is_dir() {
-                    continue;
-                }
-                let Some(date) = path.file_name().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                if storage::validate_date(date).is_ok() {
-                    dates.insert(date.to_string());
-                }
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("Failed to read attachment root: {e}")),
-    }
-
-    let mut dates: Vec<String> = dates.into_iter().collect();
-    dates.sort();
-    Ok(dates)
-}
-
-/// True for a static lossy WebP. Lossy files are already the target format, so
-/// re-encoding them would only add generation loss. A lossless WebP contains a
-/// `VP8L` chunk and is still worth converting.
-fn is_lossy_webp(bytes: &[u8]) -> bool {
-    bytes.len() >= 12
-        && &bytes[0..4] == b"RIFF"
-        && &bytes[8..12] == b"WEBP"
-        && !bytes.windows(4).any(|window| window == b"VP8L")
-}
-
-/// Only replace a file when the re-encode saves a meaningful amount of space.
-fn worth_recompressing(old_len: usize, new_len: usize) -> bool {
-    if old_len == 0 || new_len == 0 {
-        return false;
-    }
-    let old = old_len as u64;
-    let new = new_len as u64;
-    new.saturating_mul(100) < old.saturating_mul(100 - RECOMPRESS_MIN_SAVING_PERCENT)
-}
-
-fn file_len(path: &Path) -> u64 {
-    fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
-}
-
-fn push_recompress_failure(report: &mut RecompressReport, date: &str, id: &str, reason: String) {
-    if report.failures.len() < MAX_RECOMPRESS_FAILURES {
-        report.failures.push(RecompressFailure {
-            date: date.to_string(),
-            id: id.to_string(),
-            reason,
-        });
-    }
-}
-
-/// Re-encode every existing attachment as lossy WebP and move legacy sidecars
-/// into the flat `attachments/` folder.
-///
-/// Attachments uploaded before the Rust pipeline could be multi-megabyte PNGs
-/// because WebKitGTK/WKWebView could not encode WebP. This pass decrypts each
-/// file, runs it through the same decode/resize/encode path as a new upload,
-/// and only replaces the file when the result is at least
-/// [`RECOMPRESS_MIN_SAVING_PERCENT`] smaller. Lossy WebP files and images that
-/// are already small are left byte-for-byte untouched, so they do not suffer a
-/// re-encode generation loss; they are still moved into the flat folder.
-///
-/// The manifest row is rewritten after the new ciphertext is on disk. If the
-/// manifest write fails, the old ciphertext is restored so the database never
-/// points at bytes that are no longer there.
-pub fn recompress_attachments(dir: &Path, key: &[u8; 32]) -> Result<RecompressReport, String> {
-    recompress_attachments_with_progress(dir, key, |_, _| {})
-}
-
-/// [`recompress_attachments`] with a `(done, total)` progress callback.
-pub fn recompress_attachments_with_progress<F>(
-    dir: &Path,
-    key: &[u8; 32],
-    mut progress: F,
-) -> Result<RecompressReport, String>
-where
-    F: FnMut(usize, usize),
-{
-    let dates = attachment_dates(dir, key)?;
-    let context = storage::vault_context(dir)?;
-    let _guard = lock_attachments();
-
-    let mut report = RecompressReport {
-        scanned: 0,
-        moved: 0,
-        recompressed: 0,
-        skipped: 0,
-        failed: 0,
-        bytes_before: 0,
-        bytes_after: 0,
-        failures: Vec::new(),
-    };
-
-    // Build the work list first so the frontend can show a meaningful total.
-    let mut manifests: Vec<(String, Manifest)> = Vec::new();
-    let mut total = 0usize;
-    for date in dates {
-        match ensure_manifest(dir, key, &date) {
-            Ok(manifest) => {
-                if !manifest.items.is_empty() {
-                    total += manifest.items.len();
-                    manifests.push((date, manifest));
-                }
-            }
-            Err(err) => {
-                report.failed += 1;
-                push_recompress_failure(&mut report, &date, "", err);
-            }
-        }
-    }
-
-    let mut done = 0usize;
-    progress(done, total);
-
-    for (date, mut manifest) in manifests {
-        for index in 0..manifest.items.len() {
-            let id = manifest.items[index].id.clone();
-            report.scanned += 1;
-
-            // A labelled block keeps the "advance the progress bar exactly once"
-            // rule in one place even though every step can fail.
-            'item: {
-                match move_to_flat(dir, &date, &id) {
-                    Ok(true) => report.moved += 1,
-                    Ok(false) => {}
-                    Err(err) => {
-                        report.failed += 1;
-                        push_recompress_failure(&mut report, &date, &id, err);
-                        break 'item;
-                    }
-                }
-
-                let path = match attachment_path(dir, &date, &id) {
-                    Ok(path) => path,
-                    Err(err) => {
-                        report.failed += 1;
-                        push_recompress_failure(&mut report, &date, &id, err);
-                        break 'item;
-                    }
-                };
-                let encrypted =
-                    match fsutil::read_limited(&path, MAX_ATTACHMENT_BYTES as u64 + 1024) {
-                        Ok(bytes) => bytes,
-                        Err(err) => {
-                            report.failed += 1;
-                            push_recompress_failure(
-                                &mut report,
-                                &date,
-                                &id,
-                                format!("Failed to read attachment: {err}"),
-                            );
-                            break 'item;
-                        }
-                    };
-
-                let old_size = encrypted.len() as u64;
-                report.bytes_before += old_size;
-
-                let plain = match decrypt_attachment(key, &date, &id, &encrypted, context.as_ref())
-                {
-                    Ok(plain) => plain,
-                    Err(err) => {
-                        report.failed += 1;
-                        report.bytes_after += old_size;
-                        push_recompress_failure(&mut report, &date, &id, err);
-                        break 'item;
-                    }
-                };
-
-                if is_lossy_webp(&plain) {
-                    report.skipped += 1;
-                    report.bytes_after += old_size;
-                    break 'item;
-                }
-
-                let prepared = match image_ops::prepare_image_bytes(&plain) {
-                    Ok(prepared) => prepared,
-                    Err(err) => {
-                        report.failed += 1;
-                        report.bytes_after += old_size;
-                        push_recompress_failure(&mut report, &date, &id, err);
-                        break 'item;
-                    }
-                };
-
-                if !worth_recompressing(plain.len(), prepared.data.len()) {
-                    report.skipped += 1;
-                    report.bytes_after += old_size;
-                    break 'item;
-                }
-
-                let new_encrypted =
-                    match encrypt_attachment(key, &date, &id, &prepared.data, context.as_ref()) {
-                        Ok(bytes) => bytes,
-                        Err(err) => {
-                            report.failed += 1;
-                            report.bytes_after += old_size;
-                            push_recompress_failure(&mut report, &date, &id, err);
-                            break 'item;
-                        }
-                    };
-                let new_size = new_encrypted.len() as u64;
-
-                if let Err(err) = fsutil::write_private(&path, &new_encrypted) {
-                    report.failed += 1;
-                    report.bytes_after += old_size;
-                    push_recompress_failure(
-                        &mut report,
-                        &date,
-                        &id,
-                        format!("Failed to write attachment: {err}"),
-                    );
-                    break 'item;
-                }
-
-                let previous = manifest.items[index].clone();
-                manifest.items[index].mime = prepared.mime;
-                manifest.items[index].width = prepared.width;
-                manifest.items[index].height = prepared.height;
-
-                if let Err(err) = write_manifest(dir, key, &date, &manifest) {
-                    // Put the original ciphertext back before reporting, so the
-                    // old manifest metadata stays truthful.
-                    let restored = fsutil::write_private(&path, &encrypted);
-                    manifest.items[index] = previous;
-                    report.failed += 1;
-                    report.bytes_after += if restored.is_ok() {
-                        old_size
-                    } else {
-                        file_len(&path)
-                    };
-                    push_recompress_failure(
-                        &mut report,
-                        &date,
-                        &id,
-                        format!("Failed to update attachment manifest: {err}"),
-                    );
-                    break 'item;
-                }
-
-                report.recompressed += 1;
-                report.bytes_after += new_size;
-            }
-
-            done += 1;
-            progress(done, total);
-        }
-        cleanup_legacy_date_dir(dir, &date);
-    }
-
-    Ok(report)
-}
-
 /// Remove the whole attachment directory for a date.
 ///
 /// Called by `storage::delete_entry` after the entry file is gone. Failures are
@@ -1688,27 +1356,6 @@ mod tests {
         data: &[u8],
     ) -> Result<AttachmentMeta, String> {
         super::save_attachment(dir, key, date, mime, data, 1000, 500)
-    }
-
-    fn png_image(width: u32, height: u32) -> Vec<u8> {
-        use image::{ImageBuffer, ImageFormat, Rgba};
-
-        let image = ImageBuffer::from_fn(width, height, |x, y| {
-            // Noise makes the PNG large, which is what the recompression pass
-            // is meant to fix.
-            let seed = x
-                .wrapping_mul(2_654_435_761)
-                .wrapping_add(y.wrapping_mul(40_503));
-            Rgba([
-                seed as u8,
-                seed.wrapping_add(37) as u8,
-                seed.wrapping_mul(3) as u8,
-                255,
-            ])
-        });
-        let mut out = std::io::Cursor::new(Vec::new());
-        image.write_to(&mut out, ImageFormat::Png).unwrap();
-        out.into_inner()
     }
 
     fn attachment_file(dir: &Path, _date: &str, id: &str) -> PathBuf {
@@ -2005,117 +1652,5 @@ mod tests {
         assert!(!dir.join("attachments/2026-10-23/manifest.xml").exists());
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn recompress_shrinks_existing_png_attachments() {
-        let dir = temp_dir("recompress-png");
-        let key = key(&dir);
-        let date = "2026-10-23";
-        let png = png_image(800, 600);
-        let item = save(&dir, &key, date, "image/png", &png).unwrap();
-        let path = attachment_file(&dir, date, &item.id);
-        let before = fs::metadata(&path).unwrap().len();
-
-        let report = recompress_attachments(&dir, &key).unwrap();
-
-        assert_eq!(report.scanned, 1);
-        assert_eq!(report.moved, 0);
-        assert_eq!(report.recompressed, 1);
-        assert_eq!(report.skipped, 0);
-        assert_eq!(report.failed, 0);
-        assert!(report.failures.is_empty());
-        assert!(report.bytes_after < report.bytes_before);
-
-        let after = fs::metadata(&path).unwrap().len();
-        assert!(after < before, "{after} should be smaller than {before}");
-        let listed = list_attachments(&dir, &key, date).unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].mime, "image/webp");
-        assert_eq!((listed[0].width, listed[0].height), (800, 600));
-        let plain = read_attachment_bytes(&dir, &key, date, &item.id).unwrap();
-        assert_eq!(&plain[..4], b"RIFF");
-        assert_eq!(&plain[8..12], b"WEBP");
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn recompress_skips_lossy_webp_without_touching_the_file() {
-        let dir = temp_dir("recompress-skip");
-        let key = key(&dir);
-        let date = "2026-10-23";
-        let source = image_ops::prepare_image_bytes(&png_image(64, 64)).unwrap();
-        let item = save(&dir, &key, date, "image/webp", &source.data).unwrap();
-        let path = attachment_file(&dir, date, &item.id);
-        let before = fs::read(&path).unwrap();
-
-        let report = recompress_attachments(&dir, &key).unwrap();
-
-        assert_eq!(report.scanned, 1);
-        assert_eq!(report.moved, 0);
-        assert_eq!(report.recompressed, 0);
-        assert_eq!(report.skipped, 1);
-        assert_eq!(report.failed, 0);
-        assert_eq!(fs::read(&path).unwrap(), before);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn recompress_moves_legacy_files_into_the_flat_folder() {
-        let dir = temp_dir("recompress-flatten");
-        let key = key(&dir);
-        let date = "2026-10-23";
-        let source = image_ops::prepare_image_bytes(&png_image(64, 64)).unwrap();
-        let item = save(&dir, &key, date, "image/webp", &source.data).unwrap();
-        let flat = attachment_file(&dir, date, &item.id);
-        let legacy = legacy_attachment_file(&dir, date, &item.id);
-        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-        fs::rename(&flat, &legacy).unwrap();
-        let before = fs::read(&legacy).unwrap();
-
-        let report = recompress_attachments(&dir, &key).unwrap();
-
-        assert_eq!(report.scanned, 1);
-        assert_eq!(report.moved, 1);
-        assert_eq!(report.recompressed, 0);
-        assert_eq!(report.skipped, 1);
-        assert_eq!(report.failed, 0);
-        assert!(flat.is_file());
-        assert!(!legacy.exists());
-        assert!(!attachment_dir(&dir, date).unwrap().exists());
-        assert_eq!(fs::read(&flat).unwrap(), before);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn recompress_reports_undecodable_attachments_without_touching_them() {
-        let dir = temp_dir("recompress-fail");
-        let key = key(&dir);
-        let date = "2026-10-23";
-        let item = save(&dir, &key, date, "image/png", PNG).unwrap();
-        let path = attachment_file(&dir, date, &item.id);
-        let before = fs::read(&path).unwrap();
-
-        let report = recompress_attachments(&dir, &key).unwrap();
-
-        assert_eq!(report.scanned, 1);
-        assert_eq!(report.moved, 0);
-        assert_eq!(report.recompressed, 0);
-        assert_eq!(report.failed, 1);
-        assert_eq!(report.failures.len(), 1);
-        assert_eq!(report.failures[0].id, item.id);
-        assert_eq!(fs::read(&path).unwrap(), before);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn lossy_webp_detection_only_matches_vp8_without_a_lossless_chunk() {
-        assert!(is_lossy_webp(WEBP));
-        assert!(!is_lossy_webp(b"RIFF\x10\x00\x00\x00WEBPVP8Lfake"));
-        assert!(!is_lossy_webp(PNG));
     }
 }

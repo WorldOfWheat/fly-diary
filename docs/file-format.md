@@ -4,6 +4,26 @@
 
 這一頁說明日記、索引、附件、manifest 與設定檔的實際格式，以及日記資料夾的位置與切換方式。
 
+## 格式版本與相容性
+
+`2.2.0` 是第一個正式版。下列格式版本自 `2.2.0` 起視為穩定；App 版號與格式版本彼此獨立。
+
+| 格式                         | 目前版本           | 讀取相容 | 說明                            |
+| ---------------------------- | ------------------ | -------- | ------------------------------- |
+| 日記 entry（legacy XML）     | `version="5"`      | v1–v5    | 只作為一次性遷移輸入，不再寫入  |
+| `vault.xml`                  | `version="3"`      | v1–v3    | v1／v2 解鎖時自動升級           |
+| `recovery.xml`               | `version="2"`      | v1–v2    | v1 在下次成功復原時升級         |
+| `settings.xml`               | `version="3"`      | v1–v3    | 缺少欄位套用預設值              |
+| SQLCipher schema             | `user_version = 1` | 僅 1     | 較新的 schema 會被拒絕          |
+| 附件 sidecar                 | `FDAT` v3          | v1–v3    | 新附件使用 v3／`attachment_key` |
+| 附件 manifest（legacy XML）  | `version="2"`      | v1–v2    | 新資料存 DB，不再寫 XML         |
+
+規則：
+
+- 讀取端接受表中列出的舊版本；寫入端一律寫目前版本。
+- 只有在 payload 或 AAD 不相容時才遞增格式版本；不要因為 App 改版就重設格式版本。
+- 舊格式升級是單向的：升級後不保證舊版 App 能讀取；請保留備份再升級。
+
 ## 檔案格式
 
 > **SQLCipher 版本的重要變更**：除了 `vault.xml` 與 `recovery.xml`，本文件描述的
@@ -195,7 +215,7 @@ diary/
 ```
 
 舊版 vault 可能還有 `attachments/2026-10-23/<id>.bin` 與 `manifest.xml`；讀取時會
-fallback 到日期資料夾，設定頁的「更新舊圖片」會把檔案搬進扁平的 `attachments/`。
+fallback 到日期資料夾。
 
 - **檔名**：16 bytes 隨機 → 32 個小寫 hex + `.bin`，由後端產生。不使用原始檔名、標題、
   日期或 SHA-256，避免洩漏與路徑問題。
@@ -216,10 +236,6 @@ fallback 到日期資料夾，設定頁的「更新舊圖片」會把檔案搬�
 - **上傳前壓縮**：前端只負責讀取原始 bytes，`prepare_image` 在 Rust 後端解碼、套用 EXIF 方向、
   將長邊縮到 1000px，再以有損 WebP（libwebp，quality 80）重新編碼。輸出固定是 `image/webp`，
   不再依賴 WebView 的 canvas 編碼能力；重新編碼會一併清掉其他 EXIF（包含 GPS）。
-- **更新舊圖片**：設定頁的「更新舊圖片」會掃描所有附件，把 legacy 日期資料夾的檔案搬進扁平的
-  `attachments/`，並把 PNG／JPEG／無損 WebP 重新編碼為有損 WebP。只有省下至少 10% 才取代原檔；
-  已經是 lossy WebP 的檔案只搬移、不重新編碼，避免世代失真。重新編碼是就地覆寫且不可還原，
-  執行前會提示先備份。
 - **限制**：前端輸入上限 64 MiB；後端解碼後上限 5 MB、每天最多 200 張。輸入可為
   WebP / JPEG / PNG / GIF / BMP / TIFF，拒絕 SVG；新寫入的附件一律是 WebP，讀取舊檔時
   `mime` 與 magic bytes 必須一致。

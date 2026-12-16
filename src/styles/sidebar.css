@@ -150,9 +150,22 @@
   padding: 0 var(--space-6) var(--space-4);
 }
 
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-icon {
+  position: absolute;
+  left: var(--space-5);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
 #search {
   width: 100%;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-4) 2rem;
   font-size: 0.8125rem;
   background: var(--panel);
   border: 1px solid var(--border-strong);

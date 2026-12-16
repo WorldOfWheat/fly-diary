@@ -61,7 +61,10 @@
 }
 
 .modal-close {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
   font-size: 1.125rem;
@@ -711,6 +714,7 @@ html[data-input-modality="keyboard"] .word-field-shell:focus-within {
 }
 
 .stats-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
@@ -718,6 +722,15 @@ html[data-input-modality="keyboard"] .word-field-shell:focus-within {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.stats-card .ui-icon {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  width: 0.9375rem;
+  height: 0.9375rem;
+  color: var(--text-muted);
 }
 
 .stats-value {

@@ -19,8 +19,7 @@ diary/
     └── <id>.bin                  # 圖片 sidecar（加密）
 ```
 
-舊 vault 可能還有 `attachments/YYYY-MM-DD/<id>.bin`；讀取時會 fallback，
-設定頁的「更新舊圖片」會把它們搬進扁平 `attachments/`。
+舊 vault 可能還有 `attachments/YYYY-MM-DD/<id>.bin`；讀取時會 fallback。
 
 資料庫是權威來源，沒有每日衍生檔。舊 XML 只在一次性遷移時讀取，成功後刪除。
 備份是使用者手動複製整個日記資料夾（資料庫 + 金鑰包裝檔 + 附件），不是背景同步。
@@ -117,6 +116,10 @@ CREATE TABLE legacy_broken (
 `meta` 保存 `schema_version`、`format=sqlcipher`、`vault_id`、`key_id`。開啟時會比對
 `vault_id`／`key_id`；把 DB 從別的 vault 複製過來會直接拒絕。
 
+自 `2.2.0`（第一個正式版）起，`schema_version` 凍結為 `1`（`PRAGMA user_version = 1`）。
+若未來需要變更 schema，必須遞增 `DB_VERSION` 並提供遷移；舊版 App 遇到較新的 schema 會
+拒絕開啟，不會嘗試寫入。DB schema 版本與 App 版號彼此獨立。
+
 Android 生物辨識不改變這個 schema，也不改變 DB key 派生：`biometric.json` 只用
 Android Keystore 包裝同一把 diary key，解鎖後仍走原本的 HKDF→SQLCipher 路徑。它是
 裝置綁定的 sidecar，不屬於 DB，也不會進 `.tar`。
@@ -174,7 +177,7 @@ attachments/<id>.bin        # 每張圖片的加密 sidecar（扁平）
 5. `PRAGMA quick_check` 通過後，fsync 暫存檔再原子 rename 成 `diary.db`。
 6. 刪除 `YYYY-MM-DD.xml`、`index.xml` 與所有 `manifest.xml`。成功後資料夾的 XML
    只剩 `vault.xml` 與 `recovery.xml`。legacy 的 `attachments/YYYY-MM-DD/*.bin`
-   仍留在原處，之後由設定頁的「更新舊圖片」搬進扁平資料夾。
+   仍留在原處，讀取時 fallback。
 
 遷移可重試：中斷只會留下 `diary.db.migrating`，下次會刪掉重建；在 rename 之前
 XML 仍是唯一真相。若某個 XML 連原始位元組都無法讀取，它不會被刪除，並會出現在
@@ -204,9 +207,14 @@ XML 仍是唯一真相。若某個 XML 連原始位元組都無法讀取，它�
 `src-tauri/Cargo.toml`：
 
 ```toml
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }
-hkdf = "0.12"
+# 版本刻意鎖死，避免上游變更加密格式；升級時請一併重跑遷移／整合測試。
+rusqlite = { version = "=0.43.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+libsqlite3-sys = { version = "=0.40.0" }
+hkdf = "0.13"
 ```
+
+`libsqlite3-sys` 0.40.0 會要求 `sqlcipher-src` 420.0.0（SQLCipher 4.20.0／
+SQLite 3.54.1），`Cargo.toml` 另外以 `sqlcipher-src = "=420.0.0"` 明確鎖住。
 
 `bundled-sqlcipher-vendored-openssl` 會編譯 SQLCipher 與 OpenSSL，Linux／macOS／
 Windows 可重現，但建置時間與 binary 大小會增加。Android 交叉編譯需要 NDK 的

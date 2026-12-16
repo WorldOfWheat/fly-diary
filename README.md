@@ -2,8 +2,25 @@
 
 一個用 Tauri 2 寫的極簡加密日記 App：**一天只會有一篇**，以 **SQLCipher 加密的 SQLite** 儲存，
 並可匯出單一加密備份檔（資料庫快照 + 金鑰包裝檔 + 附件）。
-目前版本 `2.2.0`。桌面版之外，原始碼也包含 Android 所需的手機版排版與 `cfg(mobile)` 分支；
+
+目前版本 `2.2.1`（`2.2.0` 是**第一個正式版**）；`0.1.0`–`2.1.0` 為 PoC／pre-release，已在 GitHub Releases
+標為 Pre-release。桌面版之外，原始碼也包含 Android 所需的手機版排版與 `cfg(mobile)` 分支；
 把視窗縮到 `640px` 以下即可在桌面上預覽手機版介面。
+
+## 下載與安裝
+
+從 [GitHub Releases](https://github.com/WorldOfWheat/fly-diary/releases) 下載最新正式版：
+
+| 平台    | 產物                    | 說明                                                                 |
+| ------- | ----------------------- | -------------------------------------------------------------------- |
+| Linux   | `.deb`、`.rpm`          | 不提供 AppImage；使用系統 GTK 與輸入法模組                           |
+| macOS   | `.dmg`（Apple Silicon） | 目前未簽章／未公證；首次開啟請右鍵 →「打開」                         |
+| Windows | `.msi`、`x64-setup.exe` | 目前未簽章；SmartScreen 可能顯示警告                                 |
+| Android | APK／AAB                | 由 Actions 的 **Android APK** workflow 產生；目前不附加到 GitHub Release |
+
+- **沒有自動更新**：請手動下載新版本；日記與設定會沿用。
+- Release workflow 會為產物產生 SLSA 形式的 provenance，可用 `gh attestation verify <file>` 驗證。
+- 想自己建置的話，見下方[從原始碼建置](#從原始碼建置)。
 
 ## 功能亮點
 
@@ -29,7 +46,7 @@
 - **圖片相簿**：檔案選擇、**貼上**、**拖放**、刪除、拖曳／箭頭排序與點擊放大；manifest 在 DB，圖片全部放在扁平的 `attachments/`，並以 HKDF 派生的 `attachment_key` 個別加密，
   後端（Rust + libwebp）統一縮到長邊 1000px、以有損 WebP 重新編碼並套用 EXIF 方向；不再依賴 WebView 的編碼能力，其他 EXIF（含 GPS）不保留
 - **唯讀開啟與完整性檢查**：已寫過的日記先唯讀；SQLCipher 以 `cipher_integrity_check` 驗證，舊格式壞檔在遷移報告中列出
-- **設定頁**：儲存位置、匯入、統計、備份還原、`.tar` 資料移轉、更新舊圖片（搬移到扁平附件資料夾並重新壓縮）、Android 生物辨識、閒置自動鎖定、自動儲存延遲、變更密碼、Argon2id 參數、回復短語，以及版本／commit／作者資訊
+- **設定頁**：儲存位置、匯入、統計、備份還原、`.tar` 資料移轉、Android 生物辨識、閒置自動鎖定、自動儲存延遲、變更密碼、Argon2id 參數、回復短語，以及版本／commit／作者資訊
 - **繁體中文／英文**、淺色／深色／跟隨系統主題
 - **手機版兩層式排版**：`640px` 以下把列表與編輯器拆成兩層，支援觸控與安全區
 - **無障礙基礎**：列表可用鍵盤操作、表單有標籤、modal 有焦點圈禁，主要文字與控制項對比符合 WCAG 2.2 AA 目標
@@ -38,9 +55,9 @@
 
 更完整的功能行為與實作細節請見 [文件索引](docs/README.md)。
 
-## 快速開始
+## 從原始碼建置
 
-需求：Node 20 以上、pnpm `9.15.4`、Rust（CI 固定 `1.98.1`）。
+需求：Node 20 以上、pnpm `9.15.4`、Rust `1.90.0` 以上（CI 固定 `1.98.1`）。
 Linux 另需 WebKitGTK 等系統函式庫，完整清單見 [docs/development.md](docs/development.md#安裝系統依賴linux)。
 
 ```bash
@@ -68,6 +85,10 @@ pnpm build             # 打包（Linux 產出 .deb / .rpm）
 | [architecture.md](docs/architecture.md)   | 專案結構與設計取捨                                                 |
 | [development.md](docs/development.md)     | 系統依賴、開發指令、測試、打包、Android                            |
 | [reference.md](docs/reference.md)         | 鍵盤快速鍵與 Tauri Commands                                        |
+| [CHANGELOG.md](CHANGELOG.md)              | 版本變更紀錄                                                       |
+| [SECURITY.md](SECURITY.md)                | 支援版本、漏洞回報與安全政策                                       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)        | 開發環境、測試與 PR 規則                                           |
+| [LICENSE](LICENSE)                        | MIT 授權                                                           |
 
 ## 安全摘要
 
@@ -92,5 +113,16 @@ pnpm build             # 打包（Linux 產出 .deb / .rpm）
 - 備份檔含 `vault.xml` 與 `recovery.xml`，方便在 App 無法解鎖時手動救援；但用 App 內還原時不會覆寫目前的金鑰包裝檔，避免把密碼或回復短語回滾到舊狀態。
 - 回復短語是明文可讀的第二把鑰匙，必須與日記分開保存；它不會自動備份，也不會顯示第二次。備份檔已包含 `recovery.xml`，但仍建議與日記分開保存。
 - 生物辨識包裝檔（`biometric.json`）綁定單一裝置的 Android Keystore，不會進 `.tar`；換裝置、重裝、清除 App 資料或變更生物辨識註冊後，都必須用密碼解鎖再重新啟用。生物辨識是便利性解鎖，不取代密碼。
+- **無障礙**：以 WCAG 2.2 AA 為目標，但 200% 文字縮放與螢幕閱讀器實測尚未完成；詳見 [accessibility.md](docs/accessibility.md)。
+- **沒有自動更新**：需手動下載新版本；目前也沒有內建的更新檢查。
 
 完整列表請見 [docs/security.md#已知限制](docs/security.md#已知限制)。
+
+## 貢獻
+
+歡迎開 issue 或 PR；建置、測試與 PR 規則見 [CONTRIBUTING.md](CONTRIBUTING.md)。
+安全性問題請依 [SECURITY.md](SECURITY.md) 私下回報，不要開公開 issue。
+
+## 授權
+
+[MIT](LICENSE)。Copyright (c) 2026 WorldOfWheat。
