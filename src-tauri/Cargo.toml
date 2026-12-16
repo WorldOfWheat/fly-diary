@@ -33,7 +33,7 @@ base64 = "0.23"
 zeroize = { version = "1", features = ["derive"] }
 
 # --- Encrypted SQLite storage (SQLCipher) ---
-rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 # --- Legacy XML format (one-time migration only) ---
 quick-xml = "0.42"
