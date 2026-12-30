@@ -901,27 +901,29 @@ pub fn write_entry(
     Ok(())
 }
 
-/// Mark or unmark an entry as a favourite. Returns the stored flag.
+/// Mark or unmark an entry as a favourite.
+///
+/// Returns `None` when the entry does not exist; otherwise returns the flag
+/// that is now stored.
 pub fn set_favourite(
     dir: &Path,
     diary_key: &[u8; 32],
     date: &str,
     favourite: bool,
-) -> Result<bool, String> {
+) -> Result<Option<bool>, String> {
     storage::validate_date(date)?;
     let conn = open(dir, diary_key)?;
     let Some((_title, _content, current)) = read_row(&conn, date)? else {
-        return Ok(false);
+        return Ok(None);
     };
-    if current == favourite {
-        return Ok(true);
+    if current != favourite {
+        conn.execute(
+            "UPDATE entries SET favourite = ?1, updated_at = ?2 WHERE date = ?3",
+            params![favourite as i64, now_ms(), date],
+        )
+        .map_err(|e| format!("Failed to update entry {date}: {e}"))?;
     }
-    conn.execute(
-        "UPDATE entries SET favourite = ?1, updated_at = ?2 WHERE date = ?3",
-        params![favourite as i64, now_ms(), date],
-    )
-    .map_err(|e| format!("Failed to update entry {date}: {e}"))?;
-    Ok(true)
+    Ok(Some(favourite))
 }
 
 /// Delete an entry and its attachment metadata.

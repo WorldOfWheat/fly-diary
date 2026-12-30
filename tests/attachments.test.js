@@ -573,6 +573,33 @@ test("clipboardImage returns null when the clipboard holds no image", async () =
   }
 });
 
+test("hasAttachments reflects whether the loaded day has images", async () => {
+  const item = {
+    id: "a".repeat(32),
+    mime: "image/webp",
+    width: 0,
+    height: 0,
+    size: 1,
+    missing: false,
+  };
+  const ctx = setup({
+    invokeTable: {
+      list_attachments: (args) => (args.date === "2026-10-23" ? [item] : []),
+      get_attachment: { mime: "image/webp", data: "eA==" },
+    },
+  });
+
+  try {
+    assert.equal(ctx.gallery.hasAttachments(), false);
+    await ctx.gallery.load("2026-10-23");
+    assert.equal(ctx.gallery.hasAttachments(), true);
+    await ctx.gallery.load("2026-10-24");
+    assert.equal(ctx.gallery.hasAttachments(), false);
+  } finally {
+    ctx.restore();
+  }
+});
+
 test("read-only entries hide all editing controls", async () => {
   const ctx = setup({
     canEdit: false,
@@ -756,6 +783,7 @@ test("handleClick dispatches arrow and remove actions", async () => {
       ],
       get_attachment: { mime: "image/webp", data: "eA==" },
       reorder_attachments: null,
+      delete_attachment: null,
     },
   });
 
@@ -770,6 +798,15 @@ test("handleClick dispatches arrow and remove actions", async () => {
       "b".repeat(32),
       "a".repeat(32),
     ]);
+
+    // Clicking the icon's <path> inside the remove button must still delete,
+    // not fall through to the lightbox.
+    const remove = row.children[1].children[2];
+    const iconPath = remove.children[0].children[0];
+    await ctx.gallery.handleClick({ target: iconPath });
+    await flush();
+    assert.equal(ctx.els.attachmentViewer.hidden, true);
+    assert.equal(ctx.invoke.argsOf("delete_attachment").id, "b".repeat(32));
   } finally {
     ctx.restore();
   }
