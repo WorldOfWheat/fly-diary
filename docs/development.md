@@ -167,7 +167,7 @@ Tag 必須是 `v` + 版本號（例如 `v2.2.0`）。`release.yml` 會在建置�
 ### 版號政策
 
 - 正式版從 `2.2.0` 開始；舊的 `0.1.0`–`2.1.0` 是 PoC／pre-release。
-- 之後遵循 SemVer：向後相容的功能用 MINOR，修正用 PATCH，不相容的變更用 MAJOR。
+- 自 `2026.12.31` 起改採日曆版號（CalVer，`YYYY.MM.DD`），tag 為 `vYYYY.MM.DD`。
 - 不要重用或移動已發佈的 tag。
 
 ## 行動版（Android）
