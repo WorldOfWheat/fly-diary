@@ -1211,15 +1211,15 @@ async fn set_favourite(
     blocking("Set favourite", move || {
         let stored = db::set_favourite(&dir, &key, &date, favourite)?;
         if let Some(index) = search.lock().unwrap().index.as_mut() {
-            if stored {
-                index.set_favourite(&date, favourite);
+            if let Some(flag) = stored {
+                index.set_favourite(&date, flag);
             } else {
                 // `set_favourite` is a no-op for a missing entry; make sure a
                 // stale document does not keep it searchable.
                 index.remove(&date);
             }
         }
-        Ok(stored)
+        Ok(stored.unwrap_or(false))
     })
     .await
 }

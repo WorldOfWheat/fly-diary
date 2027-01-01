@@ -214,6 +214,18 @@ export function createAttachmentGallery(deps) {
     return itemElement(target)?.dataset.attachmentId || null;
   }
 
+  // Clicks on a control often land on the icon's `<svg>`/`<path>` child, so
+  // walk up to the button that carries `data-action`.
+  function actionElement(target) {
+    let node = target;
+    while (node && node !== els.attachmentList) {
+      if (node.dataset?.action) return node;
+      if (node.dataset?.attachmentId) return null;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
   function markBroken(frame, node, broken) {
     frame?.classList.add("is-broken");
     frame?.setAttribute?.("aria-label", deps.t("attachments.broken"));
@@ -822,7 +834,7 @@ export function createAttachmentGallery(deps) {
   function handleClick(event) {
     const id = itemId(event.target);
     if (!id) return;
-    const action = event.target?.dataset?.action;
+    const action = actionElement(event.target)?.dataset?.action;
     if (action === "remove") {
       remove(id);
     } else if (action === "left") {
@@ -926,6 +938,7 @@ export function createAttachmentGallery(deps) {
     openViewer,
     closeViewer,
     isViewerOpen,
+    hasAttachments: () => items.length > 0,
     /** Test-only view of the current order. */
     ids: () => items.map((item) => item.id),
   };

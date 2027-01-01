@@ -1746,9 +1746,14 @@ async function selectDate(date) {
     renderFavouriteButton();
     await attachmentGallery?.load(date);
     // An entry that already has something in it opens read-only: the user asked
-    // to read it, not to change it. A blank date stays editable so a new entry
-    // can be typed straight away.
-    if (title.trim() !== "" || content.trim() !== "") {
+    // to read it, not to change it. Images count too, so an image-only entry is
+    // protected the same way as a text entry. A blank date stays editable so a
+    // new entry can be typed straight away.
+    if (
+      title.trim() !== "" ||
+      content.trim() !== "" ||
+      attachmentGallery?.hasAttachments()
+    ) {
       lockEntryForReading();
     } else {
       setStatus(t("status.newEntry"));

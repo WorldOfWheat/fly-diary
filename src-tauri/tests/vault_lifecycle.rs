@@ -210,6 +210,29 @@ fn favourites_survive_a_lock_and_unlock() {
 }
 
 #[test]
+fn set_favourite_reports_the_new_flag_when_unsetting() {
+    let dir = TempDir::new("unfavourite");
+    let key = storage::create_vault(dir.path(), "passphrase-123", fast()).unwrap();
+    db::write_entry(dir.path(), &key, "2026-10-23", "Starred", "body").unwrap();
+
+    assert_eq!(
+        db::set_favourite(dir.path(), &key, "2026-10-23", true).unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        db::set_favourite(dir.path(), &key, "2026-10-23", false).unwrap(),
+        Some(false)
+    );
+    assert_eq!(
+        db::set_favourite(dir.path(), &key, "2026-10-24", true).unwrap(),
+        None
+    );
+
+    let favourites = db::list_favourites(dir.path(), &key).unwrap();
+    assert!(favourites.is_empty());
+}
+
+#[test]
 fn listing_entries_does_not_depend_on_a_legacy_index_file() {
     let dir = TempDir::new("rebuild");
     let key = storage::create_vault(dir.path(), "passphrase-123", fast()).unwrap();

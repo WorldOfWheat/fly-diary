@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "fly-diary"
-version = "2.2.1"
+version = "2026.12.31"
 dependencies = [
  "aes-gcm",
  "arboard",

@@ -212,7 +212,9 @@ export function createSettingsDialog(deps) {
   async function renderAppInfo() {
     try {
       const info = await deps.invoke("app_info");
-      if (els.settingsAppVersion) els.settingsAppVersion.textContent = info.version;
+      if (els.settingsAppVersion) {
+        els.settingsAppVersion.textContent = `v${info.version}`;
+      }
       if (els.settingsAppCommit) els.settingsAppCommit.textContent = info.commit;
       if (els.settingsAppAuthor) els.settingsAppAuthor.textContent = info.author;
     } catch (err) {

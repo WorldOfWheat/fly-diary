@@ -1,10 +1,18 @@
 # Changelog
 
-本專案遵循 [Semantic Versioning](https://semver.org/)；本文件格式參考
+本專案自 `2026.12.31` 起採日曆版號（CalVer，`vYYYY.MM.DD`）；本文件格式參考
 [Keep a Changelog](https://keepachangelog.com/)。
 
 `2.2.0` 是第一個正式版。`0.1.0`–`2.1.0` 是 PoC／pre-release 階段的版本，已被 `2.2.0`
 取代；GitHub Releases 會把它們標為 Pre-release。
+
+## [v2026.12.31] - 2026-12-31
+
+### 修正
+
+- 點擊圖片控制按鈕的圖示時可正確刪除／排序，不再誤開 lightbox。
+- 收藏星號可再次點擊取消收藏。
+- 只有圖片的日記也會套用唯讀編輯保護。
 
 ## [2.2.1] - 2026-12-16
 
